@@ -1892,6 +1892,85 @@ void main() {
         ]);
         expect(codec.decode(html).toDelta(), doc.toDelta());
       });
+
+      test('List item with text followed by nested list', () {
+        // This test covers the case where a <li> contains both text and a nested list
+        // Previously, the decoder would concatenate the text with nested items
+        final html = '''<ul>
+<li>Item 1</li>
+<li>Item 2
+  <ul>
+    <li>Subitem 2.1</li>
+    <li>Subitem 2.2</li>
+  </ul>
+</li>
+<li>Item 3</li>
+</ul>''';
+
+        final doc = ParchmentDocument.fromJson([
+          {'insert': 'Item 1'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul'}
+          },
+          {'insert': 'Item 2'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul'}
+          },
+          {'insert': 'Subitem 2.1'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul', 'indent': 1}
+          },
+          {'insert': 'Subitem 2.2'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul', 'indent': 1}
+          },
+          {'insert': 'Item 3'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul'}
+          },
+        ]);
+
+        expect(codec.decode(html).toDelta(), doc.toDelta());
+      });
+
+      test('Deep nested list with text content', () {
+        final html = '''<ul>
+<li>Level 1
+  <ul>
+    <li>Level 2
+      <ul>
+        <li>Level 3</li>
+      </ul>
+    </li>
+  </ul>
+</li>
+</ul>''';
+
+        final doc = ParchmentDocument.fromJson([
+          {'insert': 'Level 1'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul'}
+          },
+          {'insert': 'Level 2'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul', 'indent': 1}
+          },
+          {'insert': 'Level 3'},
+          {
+            'insert': '\n',
+            'attributes': {'block': 'ul', 'indent': 2}
+          },
+        ]);
+
+        expect(codec.decode(html).toDelta(), doc.toDelta());
+      });
     });
 
     group('Embeds', () {
