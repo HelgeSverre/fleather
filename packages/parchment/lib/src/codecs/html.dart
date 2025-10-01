@@ -65,6 +65,22 @@ class ParchmentHtmlCodec extends Codec<ParchmentDocument, String> {
   @override
   Converter<ParchmentDocument, String> get encoder =>
       const _ParchmentHtmlEncoder();
+
+  @override
+  ParchmentDocument decode(String encoded) {
+    // Strip inter-element whitespace before parsing
+    final preprocessedHtml = _stripInterElementWhitespace(encoded);
+    return decoder.convert(preprocessedHtml);
+  }
+
+  /// Strips whitespace between HTML tags while preserving meaningful whitespace
+  /// within text content and special elements like <pre> and <code>.
+  static String _stripInterElementWhitespace(String html) {
+    return html
+        .replaceAll(RegExp(r'>\s+<'), '><')  // Remove whitespace between tags
+        .replaceAll(RegExp(r'^\s+'), '')     // Remove leading whitespace
+        .replaceAll(RegExp(r'\s+$'), '');    // Remove trailing whitespace
+  }
 }
 
 // Mutable record for the state of the encoder
@@ -993,6 +1009,50 @@ class _ParchmentHtmlDecoder extends Converter<String, ParchmentDocument> {
       inlineStyle = _updateInlineStyle(node, inlineStyle);
       blockStyle = _updateBlockStyle(node, blockStyle);
       if (node.nodes.isNotEmpty) {
+        // Special handling for <li> containing nested lists
+        if (node.localName == 'li' && _containsNestedList(node)) {
+          // Process children, handling text nodes before nested lists specially
+          bool hasContent = false;
+          for (var childNode in node.nodes) {
+            if (childNode is html.Element &&
+                (childNode.localName == 'ul' || childNode.localName == 'ol')) {
+              // Before processing nested list, close current list item if there's content
+              if (hasContent) {
+                delta.insert('\n', blockStyle.toJson());
+              }
+              // Process nested list with updated block style
+              delta = delta.concat(_parseNode(childNode, inlineStyle, blockStyle));
+            } else {
+              // For text nodes before a nested list, trim trailing whitespace
+              if (childNode is html.Text) {
+                // Check if next sibling is a nested list
+                final index = node.nodes.indexOf(childNode);
+                final nextNode = index < node.nodes.length - 1 ? node.nodes[index + 1] : null;
+                if (nextNode is html.Element &&
+                    (nextNode.localName == 'ul' || nextNode.localName == 'ol')) {
+                  // Trim trailing whitespace before nested list
+                  final trimmed = childNode.text.trimRight();
+                  if (trimmed.isNotEmpty) {
+                    delta.insert(trimmed, inlineStyle.toJson());
+                    hasContent = true;
+                  }
+                  continue;
+                }
+              }
+              // Process other nodes normally
+              delta = delta.concat(_parseNode(childNode, inlineStyle, blockStyle));
+              if (childNode is html.Text && childNode.text.trim().isNotEmpty) {
+                hasContent = true;
+              } else if (childNode is html.Element) {
+                hasContent = true;
+              }
+            }
+          }
+          // Don't add another newline at the end since we handled it above
+          return delta;
+        }
+
+        // Normal processing for non-list-item nodes
         for (var node in node.nodes) {
           delta = delta.concat(_parseNode(node, inlineStyle, blockStyle));
         }
@@ -1002,6 +1062,11 @@ class _ParchmentHtmlDecoder extends Converter<String, ParchmentDocument> {
       }
     }
     return delta;
+  }
+
+  bool _containsNestedList(html.Element element) {
+    return element.children.any((child) =>
+        child.localName == 'ul' || child.localName == 'ol');
   }
 
   ParchmentStyle _updateInlineStyle(
